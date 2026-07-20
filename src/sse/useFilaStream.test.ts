@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFilaStream, BACKOFF_MAX_MS, WATCHDOG_MS } from './useFilaStream';
+import { limparCacheDeToken } from './token';
 import { snapshotBase } from '../tipos/fixtures';
 import type { MensagemSSE } from '../tipos/contrato';
 
@@ -66,9 +67,19 @@ function instanciaAtual(): FakeEventSource {
 
 beforeEach(() => {
   FakeEventSource.instances = [];
+  limparCacheDeToken();
   vi.stubGlobal('EventSource', FakeEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ token: 'tok-teste' }) }),
+  );
   vi.useFakeTimers();
 });
+
+/** A conexão agora é assíncrona (auto-login antes do EventSource). */
+async function aguardarConexao() {
+  await act(async () => {});
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -76,8 +87,50 @@ afterEach(() => {
 });
 
 describe('useFilaStream', () => {
-  it('descarta mensagem com versão fora de ordem (snapshot não regride)', () => {
+  it('anexa o ?access_token= do auto-login à URL do stream', async () => {
+    renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
+
+    expect(instanciaAtual().url).toBe(
+      '/api/barbearias/demo/fila/stream?access_token=tok-teste',
+    );
+  });
+
+  it('falha no /auth/token não cria EventSource e tenta de novo com backoff', async () => {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockRejectedValueOnce(new Error('rede fora'));
+
     const { result } = renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
+
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(result.current.conectado).toBe(false);
+
+    await act(async () => {
+      vi.runOnlyPendingTimers(); // dispara a reconexão agendada
+    });
+
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(instanciaAtual().url).toContain('access_token=tok-teste');
+  });
+
+  it('snapshot inicial chega como evento nomeado `snapshot` (causa null): renderiza sem animar', async () => {
+    const { result } = renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
+    const es = instanciaAtual();
+
+    act(() => {
+      es.emitOpen();
+      es.emitMensagem(msg(48, null), 'snapshot');
+    });
+
+    expect(result.current.snapshot?.versao).toBe(48);
+    expect(result.current.ultimoEvento).toBeNull();
+  });
+
+  it('descarta mensagem com versão fora de ordem (snapshot não regride)', async () => {
+    const { result } = renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
     const es = instanciaAtual();
 
     act(() => {
@@ -92,8 +145,9 @@ describe('useFilaStream', () => {
     expect(result.current.snapshot?.versao).toBe(10);
   });
 
-  it('causa null (reconexão/snapshot inicial) atualiza o snapshot mas não emite evento de animação', () => {
+  it('causa null (reconexão/snapshot inicial) atualiza o snapshot mas não emite evento de animação', async () => {
     const { result } = renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
     const es = instanciaAtual();
 
     act(() => {
@@ -112,8 +166,9 @@ describe('useFilaStream', () => {
     expect(result.current.ultimoEvento?.nome).toBe('ficha_chamada');
   });
 
-  it('45s sem atividade força fechar e reconectar com uma nova instância', () => {
+  it('45s sem atividade força fechar e reconectar com uma nova instância', async () => {
     renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
     const primeira = instanciaAtual();
 
     act(() => {
@@ -129,16 +184,17 @@ describe('useFilaStream', () => {
     expect(primeira.closed).toBe(true);
 
     // ainda não reconectou: o reconnect é agendado com backoff após o close
-    act(() => {
+    await act(async () => {
       vi.runOnlyPendingTimers();
     });
 
     expect(FakeEventSource.instances.length).toBeGreaterThan(1);
   });
 
-  it('backoff cresce a cada erro e satura em 30s', () => {
+  it('backoff cresce a cada erro e satura em 30s', async () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
     renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
 
     let instanciaAnterior = instanciaAtual();
     const atrasos: number[] = [];
@@ -151,7 +207,7 @@ describe('useFilaStream', () => {
       // avança até a próxima instância aparecer, registrando quanto precisou
       let avancado = 0;
       while (FakeEventSource.instances.length === antes && avancado < BACKOFF_MAX_MS + 1000) {
-        act(() => {
+        await act(async () => {
           vi.advanceTimersByTime(100);
         });
         avancado += 100;
@@ -172,8 +228,9 @@ describe('useFilaStream', () => {
     randomSpy.mockRestore();
   });
 
-  it('reconecta e volta a ficar conectado sem regredir a versão', () => {
+  it('reconecta e volta a ficar conectado sem regredir a versão', async () => {
     const { result } = renderHook(() => useFilaStream('demo'));
+    await aguardarConexao();
     const es = instanciaAtual();
 
     act(() => {
@@ -187,7 +244,7 @@ describe('useFilaStream', () => {
     });
     expect(result.current.conectado).toBe(false);
 
-    act(() => {
+    await act(async () => {
       vi.runOnlyPendingTimers();
     });
 

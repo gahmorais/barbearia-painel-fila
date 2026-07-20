@@ -4,7 +4,7 @@ interface BarbeirosProps {
   barbeiros: Barbeiro[];
 }
 
-/** Barra com cada barbeiro e a ficha que está atendendo agora, fora da fila. */
+/** Lista com cada barbeiro e a ficha que está atendendo agora, fora da fila. */
 export function Barbeiros({ barbeiros }: BarbeirosProps) {
   return (
     <ul className="barbeiros">
@@ -12,7 +12,10 @@ export function Barbeiros({ barbeiros }: BarbeirosProps) {
         <li key={barbeiro.id} className="barbeiros__item">
           <span className="barbeiros__nome">{barbeiro.nome}</span>
           {barbeiro.fichaAtual ? (
-            <span className="barbeiros__senha">{barbeiro.fichaAtual}</span>
+            <span className="barbeiros__atendendo">
+              <span className="barbeiros__rotulo">atendendo</span>
+              <span className="barbeiros__senha">{barbeiro.fichaAtual}</span>
+            </span>
           ) : (
             <span className="barbeiros__livre">livre</span>
           )}

@@ -7,7 +7,7 @@ interface FilaProps {
   maximoVisivel?: number;
 }
 
-const MAXIMO_VISIVEL_PADRAO = 8;
+const MAXIMO_VISIVEL_PADRAO = 6;
 
 /**
  * Renderiza `fila` exatamente na ordem recebida do snapshot — sem sort,

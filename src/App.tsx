@@ -6,13 +6,16 @@ import { QrCheckIn } from './componentes/QrCheckIn';
 import { IndicadorConexao } from './componentes/IndicadorConexao';
 import { tocarCampainha } from './componentes/campainha';
 
-const POSICOES_RODAPE = ['esquerda', 'centro', 'direita'] as const;
+const POSICOES_QR = ['a', 'b', 'c'] as const;
 const INTERVALO_ANTI_BURNIN_MS = 4 * 60 * 1000; // 4 min
 
+/** `?barbearia=` na URL tem precedência; sem ela, vale o VITE_BARBEARIA_ID do .env. */
 function lerBarbeariaId(): string | null {
   const params = new URLSearchParams(window.location.search);
-  const id = params.get('barbearia');
-  return id && id.trim() !== '' ? id.trim() : null;
+  const daUrl = params.get('barbearia')?.trim();
+  if (daUrl) return daUrl;
+  const doEnv = import.meta.env.VITE_BARBEARIA_ID?.trim();
+  return doEnv || null;
 }
 
 function TelaConfiguracao() {
@@ -20,7 +23,8 @@ function TelaConfiguracao() {
     <div className="tela-configuracao">
       <h1>Painel de Fila</h1>
       <p>
-        Informe a barbearia na URL: <code>?barbearia=&lt;uuid&gt;</code>
+        Informe a barbearia na URL (<code>?barbearia=&lt;uuid&gt;</code>) ou no{' '}
+        <code>.env</code> (<code>VITE_BARBEARIA_ID</code>)
       </p>
     </div>
   );
@@ -30,7 +34,7 @@ export default function App() {
   const [barbeariaId] = useState<string | null>(lerBarbeariaId);
   const { snapshot, conectado, ultimoEvento } = useFilaStream(barbeariaId);
   const ultimoEventoTocadoRef = useRef<number | null>(null);
-  const [posicaoRodape, setPosicaoRodape] = useState<(typeof POSICOES_RODAPE)[number]>('centro');
+  const [posicaoQr, setPosicaoQr] = useState<(typeof POSICOES_QR)[number]>('a');
 
   // causa !== null já filtrado pelo hook (ultimoEvento só existe quando
   // houve causa) — aqui só decide se esse evento específico toca som.
@@ -43,12 +47,13 @@ export default function App() {
     }
   }, [ultimoEvento]);
 
-  // Anti burn-in: desloca sutilmente a posição do rodapé/QR periodicamente.
+  // Anti burn-in: desloca o QR alguns pixels periodicamente (fica sempre
+  // no canto inferior direito, só muda o offset).
   useEffect(() => {
     const intervalo = setInterval(() => {
-      setPosicaoRodape((atual) => {
-        const indice = POSICOES_RODAPE.indexOf(atual);
-        return POSICOES_RODAPE[(indice + 1) % POSICOES_RODAPE.length];
+      setPosicaoQr((atual) => {
+        const indice = POSICOES_QR.indexOf(atual);
+        return POSICOES_QR[(indice + 1) % POSICOES_QR.length];
       });
     }, INTERVALO_ANTI_BURNIN_MS);
     return () => clearInterval(intervalo);
@@ -62,7 +67,8 @@ export default function App() {
     <div className="painel">
       <IndicadorConexao conectado={conectado} />
 
-      <main className="painel__conteudo">
+      <main className="painel__fila">
+        <h2 className="painel__titulo">Fila de espera</h2>
         {snapshot ? (
           <Fila fila={snapshot.fila} />
         ) : (
@@ -72,13 +78,18 @@ export default function App() {
         )}
       </main>
 
-      {snapshot && <Barbeiros barbeiros={snapshot.barbeiros} />}
+      <aside className="painel__lateral">
+        <section className="painel__barbeiros">
+          <h2 className="painel__titulo">Barbeiros</h2>
+          {snapshot && <Barbeiros barbeiros={snapshot.barbeiros} />}
+        </section>
 
-      {snapshot && conectado && (
-        <footer className={`painel__rodape painel__rodape--${posicaoRodape}`}>
-          <QrCheckIn checkin={snapshot.checkin} barbeariaId={barbeariaId} />
-        </footer>
-      )}
+        {snapshot && conectado && (
+          <footer className={`painel__qr painel__qr--${posicaoQr}`}>
+            <QrCheckIn checkin={snapshot.checkin} barbeariaId={barbeariaId} />
+          </footer>
+        )}
+      </aside>
     </div>
   );
 }

@@ -27,9 +27,11 @@ export function Ficha({ ficha }: FichaProps) {
   return (
     <li className={classes.join(' ')} data-testid={`ficha-${ficha.senha}`}>
       <span className="ficha__senha">{ficha.senha}</span>
-      <span className="ficha__cliente">{ficha.clienteNome}</span>
-      <span className="ficha__preferencia">
-        {ficha.preferencia ? `→ ${ficha.preferencia.nome}` : 'qualquer'}
+      <span className="ficha__info">
+        <span className="ficha__cliente">{ficha.clienteNome}</span>
+        <span className="ficha__preferencia">
+          {ficha.preferencia ? `→ ${ficha.preferencia.nome}` : 'qualquer'}
+        </span>
       </span>
       {chamado && <span className="ficha__tag ficha__tag--chamado">CHAMADO</span>}
       {semCheckin && <span className="ficha__tag ficha__tag--info">aguardando chegada</span>}

@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { limparCacheDeToken } from './sse/token';
 import { snapshotBase } from './tipos/fixtures';
 import type { MensagemSSE } from './tipos/contrato';
 
@@ -59,16 +60,29 @@ function instanciaAtual(): FakeEventSource {
 
 beforeEach(() => {
   FakeEventSource.instances = [];
+  limparCacheDeToken();
+  // O .env do repo define VITE_BARBEARIA_ID; os testes controlam o valor.
+  vi.stubEnv('VITE_BARBEARIA_ID', '');
   vi.stubGlobal('EventSource', FakeEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ token: 'tok-teste' }) }),
+  );
 });
+
+/** A conexão é assíncrona (auto-login antes do EventSource). */
+async function aguardarConexao() {
+  await act(async () => {});
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   window.history.pushState({}, '', '/');
 });
 
 describe('App', () => {
-  it('sem ?barbearia= mostra tela de instrução, sem conectar ao stream', () => {
+  it('sem ?barbearia= e sem VITE_BARBEARIA_ID mostra tela de instrução, sem conectar ao stream', () => {
     window.history.pushState({}, '', '/');
     render(<App />);
 
@@ -76,9 +90,28 @@ describe('App', () => {
     expect(FakeEventSource.instances).toHaveLength(0);
   });
 
+  it('sem ?barbearia= usa o VITE_BARBEARIA_ID do .env', async () => {
+    vi.stubEnv('VITE_BARBEARIA_ID', 'barbearia-do-env');
+    window.history.pushState({}, '', '/');
+    render(<App />);
+    await aguardarConexao();
+
+    expect(instanciaAtual().url).toContain('/api/barbearias/barbearia-do-env/fila/stream');
+  });
+
+  it('?barbearia= na URL tem precedência sobre o VITE_BARBEARIA_ID', async () => {
+    vi.stubEnv('VITE_BARBEARIA_ID', 'barbearia-do-env');
+    window.history.pushState({}, '', '/?barbearia=da-url');
+    render(<App />);
+    await aguardarConexao();
+
+    expect(instanciaAtual().url).toContain('/api/barbearias/da-url/fila/stream');
+  });
+
   it('conectado renderiza a fila e o QR de check-in', async () => {
     window.history.pushState({}, '', '/?barbearia=demo');
     render(<App />);
+    await aguardarConexao();
     const es = instanciaAtual();
 
     await act(async () => {
@@ -94,6 +127,7 @@ describe('App', () => {
   it('tarja "SEM CONEXÃO" cobre a fila e esconde o QR quando o stream cai', async () => {
     window.history.pushState({}, '', '/?barbearia=demo');
     render(<App />);
+    await aguardarConexao();
     const es = instanciaAtual();
 
     await act(async () => {

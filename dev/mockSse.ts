@@ -31,7 +31,17 @@ export function mockSsePlugin(): Plugin {
     name: 'mock-sse-fila',
     configureServer(server) {
       const handler: Connect.NextHandleFunction = (req, res, next) => {
-        if (!req.url || !ROTA.test(req.url.split('?')[0] ?? '')) {
+        const caminho = req.url?.split('?')[0] ?? '';
+
+        // Auto-login do painel: responde um token fake para o fluxo de auth
+        // funcionar sem backend. O stream abaixo ignora o access_token.
+        if (caminho === '/api/auth/token' && req.method === 'POST') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ token: 'token-fake-do-mock' }));
+          return;
+        }
+
+        if (!req.url || !ROTA.test(caminho)) {
           next();
           return;
         }
@@ -45,8 +55,8 @@ export function mockSsePlugin(): Plugin {
         let versao = snapshotBase.versao;
         let fechado = false;
 
-        // Snapshot inicial — causa null, sem campainha.
-        escreverEvento(res, { versao, causa: null, fila: clonarSnapshot(versao) });
+        // Snapshot inicial — como o backend: `event: snapshot`, causa null.
+        escreverEvento(res, { versao, causa: null, fila: clonarSnapshot(versao) }, 'snapshot');
 
         const heartbeat = setInterval(() => {
           if (fechado) return;

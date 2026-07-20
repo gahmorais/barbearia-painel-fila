@@ -11,12 +11,20 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173/?barbearia=<uuid>`. Sem o parâmetro `barbearia`,
-o painel mostra uma tela de instrução em vez de tentar conectar.
+Abra `http://localhost:5173/`. A barbearia exibida vem do `VITE_BARBEARIA_ID`
+no `.env` (copie de `.env.example`); o parâmetro `?barbearia=<uuid>` na URL
+tem precedência quando presente. Sem nenhum dos dois, o painel mostra uma
+tela de instrução em vez de tentar conectar.
 
 Por padrão o `dev` server faz proxy de `/api` para `http://localhost:8080`
 (configurável via `SERVER_ADDRESS` no arquivo `.env`), então normalmente você
 precisa do backend rodando.
+
+O backend exige JWT em todas as rotas de `/barbearias/{id}/`. O painel se
+autentica sozinho: no boot (e a cada reconexão) obtém um token via
+`POST /auth/token` (papel `cliente`, login sem senha por enquanto) e o anexa
+como `?access_token=` na URL do stream — o `EventSource` não envia headers.
+O token fica só em memória e se renova antes das 24h de expiração.
 
 ### Sem backend: mock SSE
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MensagemSSE, Snapshot } from '../tipos/contrato';
+import { obterToken } from './token';
 
 /** Se passar isso sem nenhuma mensagem/heartbeat, a conexão é considerada zumbi. */
 export const WATCHDOG_MS = 45_000;
@@ -8,11 +9,13 @@ export const BACKOFF_BASE_MS = 1_000;
 export const BACKOFF_MAX_MS = 30_000;
 
 /**
- * Nomes de evento do catálogo (CONTRATOS.md) — SSE `event:` em snake_case.
- * O snapshot inicial (reconexão, `causa: null`) chega no evento default
- * `message` (sem `event:` na fonte) e já é tratado por `es.onmessage`.
+ * Nomes de evento do catálogo (CONTRATOS.md) — SSE `event:` em snake_case —
+ * mais `snapshot`, o nome que o backend usa para o snapshot inicial de
+ * conexão/reconexão (`causa: null`, então não anima). `es.onmessage` cobre
+ * um eventual frame sem `event:` nomeado.
  */
 const EVENTOS_CATALOGO = [
+  'snapshot',
   'ficha_entrou_na_fila',
   'presenca_confirmada',
   'ficha_entrou_em_alerta',
@@ -52,6 +55,7 @@ export function useFilaStream(barbeariaId: string | null): UseFilaStreamResultad
 
   useEffect(() => {
     if (!barbeariaId) return;
+    const id = barbeariaId;
 
     ultimaVersaoRef.current = 0;
 
@@ -83,7 +87,7 @@ export function useFilaStream(barbeariaId: string | null): UseFilaStreamResultad
       const espera = Math.min(base + jitter, BACKOFF_MAX_MS);
       tentativa += 1;
       reconnectTimer = setTimeout(() => {
-        conectar();
+        void conectar();
       }, espera);
     };
 
@@ -113,9 +117,19 @@ export function useFilaStream(barbeariaId: string | null): UseFilaStreamResultad
       }
     };
 
-    function conectar() {
+    async function conectar() {
       if (cancelado) return;
-      const url = `/api/barbearias/${barbeariaId}/fila/stream`;
+      let token: string;
+      try {
+        token = await obterToken(id);
+      } catch {
+        // Sem token não há stream: mesmo caminho do erro de conexão.
+        setConectado(false);
+        agendarReconexao();
+        return;
+      }
+      if (cancelado) return; // hook desmontou durante o await
+      const url = `/api/barbearias/${id}/fila/stream?access_token=${encodeURIComponent(token)}`;
       es = new EventSource(url);
 
       es.onopen = () => {
@@ -138,7 +152,7 @@ export function useFilaStream(barbeariaId: string | null): UseFilaStreamResultad
       };
     }
 
-    conectar();
+    void conectar();
 
     return () => {
       cancelado = true;

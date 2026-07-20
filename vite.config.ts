@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: serverAddress,
           changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api/, ''),
         },
       };
 
